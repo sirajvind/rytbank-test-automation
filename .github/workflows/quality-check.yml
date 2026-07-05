@@ -1,0 +1,21 @@
+name: Quality Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-check:
+    name: Quality Check
+    uses: ./.github/workflows/test-suite.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    secrets: inherit
+    with:
+      suite: all
+      # Publish the HTML report to GitHub Pages only for pushes to main
+      publish-report: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}

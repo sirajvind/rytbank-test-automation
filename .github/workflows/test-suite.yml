@@ -1,0 +1,112 @@
+name: Test Suite
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        description: 'Test suite to run (smoke | regression | all)'
+        type: string
+        required: false
+        default: 'all'
+      publish-report:
+        description: 'Publish the HTML report to GitHub Pages'
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  test:
+    name: Run ${{ inputs.suite }} suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UI_BASE_URL: ${{ secrets.UI_BASE_URL }}
+      API_BASE_URL: ${{ secrets.API_BASE_URL }}
+      SAUCEDEMO_USERNAME: ${{ secrets.SAUCEDEMO_USERNAME }}
+      SAUCEDEMO_PASSWORD: ${{ secrets.SAUCEDEMO_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 1. Install Dependencies
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 2. Install & Cache Playwright Browsers
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+
+      # 3. Lint & Format Check
+      - name: Lint & format check
+        run: |
+          pnpm lint
+          pnpm format:check
+
+      # 4. Type Checking
+      - name: Type check
+        run: pnpm typecheck
+
+      # 5. Run the Test Suite
+      - name: Run tests (${{ inputs.suite }})
+        run: |
+          if [ "${{ inputs.suite }}" = "all" ]; then
+            pnpm test
+          else
+            pnpm exec playwright test --grep "@${{ inputs.suite }}"
+          fi
+
+      # 6. Upload & Publish Reports
+      - name: Upload HTML report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ inputs.suite }}
+          path: playwright-report/
+          retention-days: 30
+
+      - name: Upload report for GitHub Pages
+        if: always() && inputs.publish-report
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: playwright-report/
+
+  publish-report:
+    name: Publish report to GitHub Pages
+    if: always() && inputs.publish-report
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,27 @@
+name: Run On Demand
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Test suite to run'
+        type: choice
+        required: true
+        default: smoke
+        options:
+          - smoke
+          - regression
+          - all
+
+jobs:
+  run-on-demand:
+    name: On-demand ${{ inputs.suite }} run
+    uses: ./.github/workflows/test-suite.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    secrets: inherit
+    with:
+      suite: ${{ inputs.suite }}
+      publish-report: false
